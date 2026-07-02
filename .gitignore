@@ -1,0 +1,18 @@
+# Backup / scratch demos (not part of the shipped kit)
+backup/
+
+# Python (local langgraph runner)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+
+# OS / editor
+.DS_Store
+
+# Cortex Code workspace (local plans, etc.)
+.snowflake/
+
+# Snowflake CLI build artifacts
+streamlit_app/output/

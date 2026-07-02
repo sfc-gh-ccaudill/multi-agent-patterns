@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-Agent Orchestration on Snowflake — The Demo</title>
+<style>
+/* ============================================================
+   DESIGN SYSTEM  (shared with v1)
+   ============================================================ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root{
+  --blue:#29B5E8;
+  --blue-bright:#5CCBF0;
+  --blue-deep:#11567F;
+  --navy:#071A28;
+  --navy-2:#0A2335;
+  --ink:#F2FAFE;
+  --ink-dim:rgba(242,250,254,.72);
+  --ink-faint:rgba(242,250,254,.45);
+
+  /* Functional accent colors — consistent meaning across every diagram */
+  --analyst:#36C597;   /* child agents · Cortex Analyst */
+  --search:#29B5E8;    /* orchestrator agent */
+  --custom:#9B7BFF;    /* MCP server · LangGraph · external */
+  --state:#FF8A6B;     /* data / semantic view / state */
+  --warn:#FFC65C;      /* bridge layer — proc / EAI / protocol */
+
+  --card:rgba(255,255,255,.045);
+  --card-brd:rgba(92,203,240,.22);
+  --card-brd-hi:rgba(92,203,240,.5);
+
+  --radius:16px;
+  --radius-sm:10px;
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:var(--navy);color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;
+}
+.deck{position:fixed;inset:0}
+.slide{
+  position:absolute;inset:0;display:none;flex-direction:column;padding:54px 72px 64px;
+  background:
+    radial-gradient(1200px 700px at 80% -10%, rgba(41,181,232,.16), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, rgba(155,123,255,.14), transparent 55%),
+    linear-gradient(160deg,#071A28 0%,#0A2335 55%,#0C2A3F 100%);
+}
+.slide.active{display:flex;animation:fade .45s ease}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.slide::before{
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:
+    linear-gradient(rgba(92,203,240,.045) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(92,203,240,.045) 1px,transparent 1px);
+  background-size:46px 46px;
+  mask-image:radial-gradient(circle at 50% 40%,black,transparent 90%);
+}
+
+.kicker{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:var(--blue-bright);margin-bottom:14px}
+.kicker::before{content:"";width:26px;height:2px;background:linear-gradient(90deg,var(--blue),transparent)}
+
+h1{font-size:58px;font-weight:800;line-height:1.06;letter-spacing:-.02em}
+h2{font-size:35px;font-weight:750;line-height:1.12;letter-spacing:-.015em;margin-bottom:6px}
+h2 .acc{color:var(--blue-bright)}
+h1 .acc{background:linear-gradient(120deg,var(--blue-bright),var(--custom));-webkit-background-clip:text;background-clip:text;color:transparent}
+.rule{height:3px;width:74px;border-radius:3px;margin:14px 0 24px;background:linear-gradient(90deg,var(--blue),var(--custom))}
+h3{font-size:18px;font-weight:700;color:var(--blue-bright);margin-bottom:10px;letter-spacing:-.01em}
+p,li{font-size:16.5px;line-height:1.55;color:var(--ink-dim)}
+strong{color:var(--ink);font-weight:650}
+.lead{font-size:21px;line-height:1.5;color:var(--ink-dim);max-width:64ch}
+code{font-family:'JetBrains Mono',monospace;font-size:.9em;color:#bda6ff;background:rgba(155,123,255,.1);padding:1px 6px;border-radius:5px}
+
+ul.clean{list-style:none}
+ul.clean li{position:relative;padding:6px 0 6px 24px}
+ul.clean li::before{content:"";position:absolute;left:0;top:14px;width:8px;height:8px;border-radius:2px;background:var(--blue);transform:rotate(45deg)}
+
+.body{flex:1;min-height:0;display:flex;flex-direction:column}
+.cols{display:grid;gap:34px;flex:1;min-height:0}
+.c2{grid-template-columns:1fr 1fr}
+.c2-wide{grid-template-columns:1.15fr .85fr}
+.c2-narrow{grid-template-columns:.82fr 1.18fr}
+.c3{grid-template-columns:repeat(3,1fr)}
+.center{align-items:center;justify-content:center;text-align:center;flex:1;display:flex;flex-direction:column}
+
+.card{background:var(--card);border:1px solid var(--card-brd);border-radius:var(--radius);padding:22px 24px;backdrop-filter:blur(6px);position:relative;overflow:hidden;transition:border-color .2s,transform .2s}
+.card:hover{border-color:var(--card-brd-hi);transform:translateY(-2px)}
+.card.tint-state{border-color:rgba(255,138,107,.35);background:linear-gradient(180deg,rgba(255,138,107,.10),rgba(255,138,107,.02))}
+.card.tint-blue{border-color:rgba(41,181,232,.4);background:linear-gradient(180deg,rgba(41,181,232,.12),transparent)}
+.card.tint-green{border-color:rgba(54,197,151,.4);background:linear-gradient(180deg,rgba(54,197,151,.1),transparent)}
+.card.tint-purple{border-color:rgba(155,123,255,.4);background:linear-gradient(180deg,rgba(155,123,255,.12),transparent)}
+.card p,.card li{font-size:14.5px}
+.card ul.clean li{padding:4px 0 4px 22px}
+.card ul.clean li::before{top:12px;width:7px;height:7px}
+
+.note{border-left:3px solid var(--state);background:linear-gradient(90deg,rgba(255,138,107,.13),rgba(255,138,107,.02));border-radius:0 12px 12px 0;padding:16px 22px;margin-top:18px}
+.note.blue{border-color:var(--blue);background:linear-gradient(90deg,rgba(41,181,232,.13),rgba(41,181,232,.02))}
+.note.green{border-color:var(--analyst);background:linear-gradient(90deg,rgba(54,197,151,.13),rgba(54,197,151,.02))}
+.note.purple{border-color:var(--custom);background:linear-gradient(90deg,rgba(155,123,255,.13),rgba(155,123,255,.02))}
+.note p{color:var(--ink);font-size:15.5px}
+.note .lbl{color:var(--state);font-weight:750}
+.note.blue .lbl{color:var(--blue-bright)}
+.note.green .lbl{color:#5fe0b6}
+.note.purple .lbl{color:#bda6ff}
+
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.chip{font-size:11.5px;font-weight:700;letter-spacing:.04em;padding:5px 11px;border-radius:30px;text-transform:uppercase}
+.chip.ga{background:rgba(54,197,151,.18);color:#5fe0b6;border:1px solid rgba(54,197,151,.4)}
+.chip.ext{background:rgba(155,123,255,.18);color:#bda6ff;border:1px solid rgba(155,123,255,.4)}
+.chip.def{background:rgba(41,181,232,.18);color:var(--blue-bright);border:1px solid rgba(41,181,232,.4)}
+.chip.warn{background:rgba(255,198,92,.16);color:var(--warn);border:1px solid rgba(255,198,92,.4)}
+
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;padding:10px 16px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:10px}
+.legend span{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-dim);font-weight:550}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+
+.code{background:rgba(2,10,16,.62);border:1px solid rgba(92,203,240,.22);border-radius:12px;padding:16px 18px;font-family:'JetBrains Mono',monospace;font-size:12.5px;line-height:1.55;color:#cfe6f2;white-space:pre;overflow:auto}
+.code .k{color:#9B7BFF}.code .s{color:#5fe0b6}.code .c{color:#5a7184;font-style:italic}.code .f{color:var(--blue-bright)}.code .n{color:#ffc65c}
+
+.diagram{display:flex;align-items:center;justify-content:center;flex:1;min-height:0}
+.diagram svg{width:100%;height:100%;max-height:100%}
+
+.stat{display:flex;flex-direction:column;gap:2px}
+.stat b{font-size:30px;font-weight:800;color:var(--blue-bright);letter-spacing:-.02em}
+.stat small{font-size:12.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.08em;font-weight:600}
+
+table.dt{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+table.dt th{background:rgba(41,181,232,.14);color:var(--blue-bright);text-align:left;padding:11px 14px;font-weight:700;font-size:12.5px;letter-spacing:.03em;text-transform:uppercase}
+table.dt td{padding:12px 14px;border-bottom:1px solid rgba(255,255,255,.08);color:var(--ink-dim);vertical-align:top}
+table.dt tr:hover td{background:rgba(41,181,232,.05)}
+table.dt code{font-size:12px}
+.pill{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:20px;white-space:nowrap}
+.pill.low{background:rgba(54,197,151,.18);color:#5fe0b6}
+.pill.med{background:rgba(255,198,92,.16);color:var(--warn)}
+.pill.high{background:rgba(255,138,107,.18);color:var(--state)}
+/* Compact layout for the dense comparison slide so the table + recommendation fit one screen */
+.slide[data-sec="Choosing an Approach"] table.dt th{padding:6px 14px}
+.slide[data-sec="Choosing an Approach"] table.dt td{padding:6px 14px}
+.slide[data-sec="Choosing an Approach"] .note{margin-top:10px;padding:11px 18px}
+.slide[data-sec="Choosing an Approach"] .note p{font-size:14px}
+/* Compact layout for the structural comparison matrix */
+.slide[data-sec="How They Differ"] table.dt th{padding:6px 13px;font-size:11px}
+.slide[data-sec="How They Differ"] table.dt td{padding:5px 13px;font-size:12.5px;line-height:1.35}
+.slide[data-sec="How They Differ"] table.dt td:first-child{color:var(--ink);font-weight:750;background:rgba(255,255,255,.035);width:170px}
+.slide[data-sec="How They Differ"] table.dt tr:hover td{background:rgba(41,181,232,.04)}
+.slide[data-sec="How They Differ"] .note{margin-top:9px;padding:9px 18px}
+.slide[data-sec="How They Differ"] .note p{font-size:13px;line-height:1.45}
+/* Compact code blocks so the two-tool MCP server + orchestrator fit one screen */
+.slide[data-sec="2 · Implementation"] .code{padding:12px 16px;font-size:11.5px;line-height:1.42}
+.slide[data-sec="2 · Implementation"] .note{margin-top:10px !important;padding:10px 18px}
+.slide[data-sec="2 · Implementation"] .note p{font-size:13px;line-height:1.45}
+
+.topbar{position:fixed;top:0;left:0;height:3px;background:linear-gradient(90deg,var(--blue),var(--custom));z-index:50;transition:width .35s ease;box-shadow:0 0 12px rgba(41,181,232,.6)}
+.brand{position:fixed;top:22px;right:30px;z-index:40;display:flex;align-items:center;gap:10px;opacity:.85}
+.brand svg{width:30px;height:30px}
+.brand span{font-size:12.5px;font-weight:700;letter-spacing:.16em;color:var(--ink-faint);text-transform:uppercase}
+.footer{position:fixed;bottom:20px;left:72px;right:72px;z-index:40;display:flex;justify-content:space-between;align-items:center}
+.footer .sec{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-faint);font-weight:600}
+.dots{display:flex;gap:6px}
+.dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.2);transition:.25s;cursor:pointer}
+.dots i.on{background:var(--blue);width:18px;border-radius:4px}
+.pageno{font-size:12px;color:var(--ink-faint);font-weight:600;font-variant-numeric:tabular-nums}
+.hint{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);font-size:11px;color:var(--ink-faint);z-index:40;opacity:.6}
+.hint kbd{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.15);border-radius:4px;padding:1px 6px;font-family:inherit;font-size:10.5px}
+.fnote{font-size:11.5px;color:var(--ink-faint);margin-top:8px}
+.mono{font-family:'JetBrains Mono',monospace}
+</style>
+</head>
+<body>
+<div class="topbar" id="topbar"></div>
+<div class="brand">
+  <svg viewBox="0 0 40 40" fill="none">
+    <g stroke="#29B5E8" stroke-width="2.4" stroke-linecap="round"><path d="M20 4v32M6 11l28 18M34 11L6 29"/></g>
+    <circle cx="20" cy="20" r="3.4" fill="#5CCBF0"/>
+  </svg>
+  <span>Snowflake</span>
+</div>
+
+<div class="deck" id="deck">
+
+<!-- ============ 1 · TITLE ============ -->
+<section class="slide active" data-sec="Introduction">
+  <div class="center">
+    <div class="kicker" style="justify-content:center">Working Demo · Implementation Walkthrough</div>
+    <h1>Multi-Agent <span class="acc">Orchestration</span><br>on Snowflake</h1>
+    <p class="lead" style="margin:22px auto 0;text-align:center">Three deployed, tested ways for one Cortex Agent to call another —
+      <strong style="color:var(--blue-bright)">stored-procedure bridge</strong>,
+      <strong style="color:var(--custom)">managed MCP server</strong>, and
+      <strong style="color:var(--custom)">LangGraph</strong> — over one healthcare dataset,
+      with shared observability and a Streamlit harness.</p>
+
+    <svg viewBox="0 0 820 220" style="max-width:820px;margin-top:30px">
+      <defs>
+        <marker id="hArr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9z" fill="#5CCBF0"/></marker>
+      </defs>
+      <!-- orchestrator -->
+      <rect x="330" y="14" width="160" height="50" rx="12" fill="rgba(41,181,232,.18)" stroke="#29B5E8" stroke-width="1.8"/>
+      <text x="410" y="36" text-anchor="middle" fill="#5CCBF0" font-size="14" font-weight="800">Orchestrator Agent</text>
+      <text x="410" y="54" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="10.5">one front door</text>
+      <!-- three bridges -->
+      <g font-family="Inter" font-weight="700">
+        <rect x="70" y="104" width="200" height="46" rx="11" fill="rgba(255,198,92,.12)" stroke="#FFC65C" stroke-width="1.5"/>
+        <text x="170" y="132" text-anchor="middle" fill="#FFC65C" font-size="12.5">Stored-Proc Bridge</text>
+        <rect x="310" y="104" width="200" height="46" rx="11" fill="rgba(155,123,255,.14)" stroke="#9B7BFF" stroke-width="1.5"/>
+        <text x="410" y="132" text-anchor="middle" fill="#bda6ff" font-size="12.5">Managed MCP Server</text>
+        <rect x="550" y="104" width="200" height="46" rx="11" fill="rgba(155,123,255,.14)" stroke="#9B7BFF" stroke-width="1.5"/>
+        <text x="650" y="132" text-anchor="middle" fill="#bda6ff" font-size="12.5">LangGraph StateGraph</text>
+      </g>
+      <!-- shared data -->
+      <rect x="250" y="178" width="320" height="38" rx="11" fill="rgba(255,138,107,.1)" stroke="#FF8A6B" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="410" y="202" text-anchor="middle" fill="#FF8A6B" font-size="12" font-weight="800">MEMBER_CLAIMS_SV · one semantic view</text>
+      <g stroke="#5CCBF0" stroke-width="1.5" fill="none" marker-end="url(#hArr)" opacity=".8">
+        <path d="M360 64 Q250 84 175 102"/>
+        <path d="M410 64 L410 102"/>
+        <path d="M460 64 Q560 84 645 102"/>
+      </g>
+      <g stroke="#36C597" stroke-width="1.3" fill="none" opacity=".55" stroke-dasharray="4 4">
+        <path d="M170 150 Q280 168 320 178"/>
+        <path d="M410 150 L410 178"/>
+        <path d="M650 150 Q540 168 500 178"/>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<!-- ============ 2 · WHAT WE BUILT ============ -->
+<section class="slide" data-sec="Overview">
+  <div class="kicker">What we built</div>
+  <h2>One scenario, <span class="acc">three orchestration mechanisms</span></h2>
+  <div class="rule"></div>
+  <div class="body">
+    <div class="cols c3" style="flex:0 0 auto">
+      <div class="card tint-blue">
+        <div class="chips"><span class="chip warn">stored_procedure/</span></div>
+        <h3>1 · Stored-proc bridge</h3>
+        <p>The recommended baseline. A <code>generic</code> tool runs a Python proc that calls the child agent's REST <code>:run</code> endpoint.</p>
+      </div>
+      <div class="card tint-purple">
+        <div class="chips"><span class="chip ext">mcp/</span></div>
+        <h3 style="color:#bda6ff">2 · Managed MCP server</h3>
+        <p>No code in the path. <code>CREATE MCP SERVER</code> exposes the child agent as a <code>CORTEX_AGENT_RUN</code> tool; the orchestrator references it.</p>
+      </div>
+      <div class="card tint-purple">
+        <div class="chips"><span class="chip ext">langgraph/</span></div>
+        <h3 style="color:#bda6ff">3 · LangGraph graph</h3>
+        <p>A real <code>StateGraph</code> routes to <strong>one or both</strong> child agents and synthesizes — running inside a Snowflake proc.</p>
+      </div>
+    </div>
+    <div class="cols c2" style="margin-top:24px;flex:0 0 auto">
+      <div class="card tint-green">
+        <h3 style="color:#5fe0b6">Shared across all three</h3>
+        <ul class="clean">
+          <li>One dataset &amp; semantic view — <code>MEMBER_CLAIMS_SV</code></li>
+          <li>All objects in <code>HEALTH_ANALYTICS.ANALYTICS</code></li>
+          <li>One observability layer (<code>AGENT_ORCH_RUNS</code>)</li>
+          <li>One Streamlit app that runs &amp; compares all three</li>
+        </ul>
+      </div>
+      <div class="note blue" style="margin-top:0">
+        <p><span class="lbl">The point of the demo:</span> the orchestration <em>mechanism</em> changes, but the scenario, data, governance, and observability stay identical — so you can compare the three patterns apples-to-apples and pick the right one for a real use case.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3 · THE DATASET / SEMANTIC VIEW ============ -->
+<section class="slide" data-sec="The Data">
+  <div class="kicker">The grounding</div>
+  <h2>Everything grounds on <span class="acc">MEMBER_CLAIMS_SV</span></h2>
+  <div class="rule"></div>
+  <div class="body">
+    <div class="cols c2-narrow">
+      <div>
+        <p style="margin-bottom:12px">A single semantic view spanning two domains, in <code>HEALTH_ANALYTICS.ANALYTICS</code>. Two specialist child agents are scoped to different slices of it — so the router actually has a decision to make.</p>
+        <ul class="clean">
+          <li><strong>Claims domain:</strong> medical claims, costs, providers, specialties, diagnoses, members, plan, region</li>
+          <li><strong>Pharmacy domain:</strong> prescriptions, drug spend, drug classes, generic vs brand, days supply</li>
+        </ul>
+        <div class="note green">
+          <p><span class="lbl">Why one view, two agents:</span> grounding both children on the same view but scoping their instructions to different domains is what makes routing meaningful — and keeps the comparison fair across all three mechanisms.</p>
+        </div>
+      </div>
+      <div class="diagram">
+        <svg viewBox="0 0 440 380">
+          <!-- semantic view core -->
+          <rect x="80" y="150" width="280" height="74" rx="14" fill="rgba(255,138,107,.14)" stroke="#FF8A6B" stroke-width="2"/>
+          <text x="220" y="180" text-anchor="middle" fill="#FF8A6B" font-size="14" font-weight="800">MEMBER_CLAIMS_SV</text>
+          <text x="220" y="199" text-anchor="middle" fill="rgba(255,255,255,.6)" font-size="10.5">semantic view · NL → SQL</text>
+          <text x="220" y="214" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="8">TOTAL_CLAIMS_COST · TOTAL_RX_COST · GENERIC_RATE</text>
+          <!-- source tables -->
+          <g font-family="Inter" font-weight="700">
+            <rect x="8" y="20" width="132" height="44" rx="9" fill="rgba(54,197,151,.1)" stroke="#36C597" stroke-width="1.2"/>
+            <text x="74" y="40" text-anchor="middle" fill="#5fe0b6" font-size="11">CLAIMS</text>
+            <text x="74" y="54" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="7.5">HEALTH_ANALYTICS.CORE</text>
+            <rect x="154" y="20" width="132" height="44" rx="9" fill="rgba(54,197,151,.1)" stroke="#36C597" stroke-width="1.2"/>
+            <text x="220" y="40" text-anchor="middle" fill="#5fe0b6" font-size="11">PROVIDERS</text>
+            <text x="220" y="54" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="7.5">HEALTH_ANALYTICS.CORE</text>
+            <rect x="300" y="20" width="132" height="44" rx="9" fill="rgba(54,197,151,.1)" stroke="#36C597" stroke-width="1.2"/>
+            <text x="366" y="40" text-anchor="middle" fill="#5fe0b6" font-size="11">MEMBERS</text>
+            <text x="366" y="54" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="7.5">HEALTH_ANALYTICS.CORE</text>
+            <rect x="154" y="84" width="132" height="44" rx="9" fill="rgba(155,123,255,.1)" stroke="#9B7BFF" stroke-width="1.2"/>
+            <text x="220" y="104" text-anchor="middle" fill="#bda6ff" font-size="11">PRESCRIPTIONS</text>
+            <text x="220" y="118" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="7.5">PHARMACY_DATA.RX</text>
+          </g>
+          <g stroke="rgba(255,255,255,.25)" stroke-width="1.2" fill="none">
+            <path d="M74 64 L175 148"/><path d="M220 64 L220 148"/><path d="M366 64 L265 148"/><path d="M220 128 L220 148"/>
+          </g>
+          <!-- child agents -->
+          <g font-family="Inter" font-weight="700">
+            <rect x="40" y="290" width="160" height="64" rx="12" fill="rgba(54,197,151,.14)" stroke="#36C597" stroke-width="1.6"/>
+            <text x="120" y="316" text-anchor="middle" fill="#5fe0b6" font-size="12.5">Claims child agent</text>
+            <text x="120" y="334" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">claims · providers · members</text>
+            <rect x="240" y="290" width="160" height="64" rx="12" fill="rgba(155,123,255,.14)" stroke="#9B7BFF" stroke-width="1.6"/>
+            <text x="320" y="316" text-anchor="middle" fill="#bda6ff" font-size="12.5">Pharmacy child agent</text>
+            <text x="320" y="334" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">drugs · Rx spend · generics</text>
+          </g>
+          <g stroke="#FF8A6B" stroke-width="1.3" fill="none" stroke-dasharray="4 4" opacity=".7">
+            <path d="M180 224 L120 288"/><path d="M260 224 L320 288"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4 · THE COMMON SHAPE ============ -->
+<section class="slide" data-sec="The Common Shape">
+  <div class="kicker">The pattern underneath all three</div>
+  <h2>Orchestrator → bridge → <span class="acc">child agent</span> → Analyst → data</h2>
+  <div class="rule"></div>
+  <div class="body">
+    <div class="diagram">
+      <svg viewBox="0 0 960 300">
+        <defs><marker id="cs" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9z" fill="#5CCBF0"/></marker></defs>
+        <!-- row of stages -->
+        <g font-family="Inter" font-weight="700">
+          <rect x="20" y="120" width="150" height="64" rx="12" fill="rgba(41,181,232,.18)" stroke="#29B5E8" stroke-width="1.8"/>
+          <text x="95" y="148" text-anchor="middle" fill="#5CCBF0" font-size="13">Orchestrator</text>
+          <text x="95" y="165" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">classify + delegate</text>
+
+          <rect x="220" y="110" width="180" height="84" rx="12" fill="rgba(255,198,92,.1)" stroke="#FFC65C" stroke-width="1.6" stroke-dasharray="6 4"/>
+          <text x="310" y="138" text-anchor="middle" fill="#FFC65C" font-size="13">The bridge</text>
+          <text x="310" y="157" text-anchor="middle" fill="rgba(255,255,255,.6)" font-size="9.5">proc · MCP server · graph</text>
+          <text x="310" y="172" text-anchor="middle" fill="rgba(255,255,255,.42)" font-size="9">— the only thing that changes —</text>
+
+          <rect x="450" y="120" width="150" height="64" rx="12" fill="rgba(54,197,151,.14)" stroke="#36C597" stroke-width="1.8"/>
+          <text x="525" y="148" text-anchor="middle" fill="#5fe0b6" font-size="13">Child agent(s)</text>
+          <text x="525" y="165" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">own thread · own RBAC</text>
+
+          <rect x="650" y="120" width="140" height="64" rx="12" fill="rgba(54,197,151,.1)" stroke="#36C597" stroke-width="1.4"/>
+          <text x="720" y="148" text-anchor="middle" fill="#5fe0b6" font-size="12.5">Cortex Analyst</text>
+          <text x="720" y="165" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">NL → SQL</text>
+
+          <rect x="820" y="120" width="120" height="64" rx="12" fill="rgba(255,138,107,.12)" stroke="#FF8A6B" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <text x="880" y="148" text-anchor="middle" fill="#FF8A6B" font-size="11.5">MEMBER_</text>
+          <text x="880" y="163" text-anchor="middle" fill="#FF8A6B" font-size="11.5">CLAIMS_SV</text>
+        </g>
+        <g stroke="#5CCBF0" stroke-width="1.6" fill="none" marker-end="url(#cs)" opacity=".85">
+          <path d="M170 152 L218 152"/><path d="M400 152 L448 152"/><path d="M600 152 L648 152"/><path d="M790 152 L818 152"/>
+        </g>
+        <text x="310" y="232" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="11.5">all three demos differ <tspan fill="#FFC65C" font-weight="700">only here</tspan></text>
+      </svg>
+    </div>
+    <div class="note blue">
+      <p><span class="lbl">One mental model:</span> in every demo the orchestrator is a tool-using Cortex Agent that <strong>delegates a data question</strong>; a child agent answers it with Cortex Analyst over the shared view. Swapping the bridge — proc, MCP, or graph — is the entire lesson. Governance, data, and the answer shape don't move.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5 · APPROACH 1 · STORED PROC ============ -->
+<section class="slide" data-sec="1 · Stored-Procedure Bridge">
+  <div class="kicker">Approach 1</div>
+  <h2>Stored-procedure bridge <span style="color:var(--warn)">(the baseline)</span></h2>
+  <div class="rule" style="background:linear-gradient(90deg,#29B5E8,#FFC65C)"></div>
+  <div class="body">
+    <div class="cols c2-narrow">
+      <div>
+        <div class="chips"><span class="chip ga">Deployed &amp; tested</span><span class="chip def">Recommended default</span></div>
+        <p style="margin-bottom:12px"><code>ORCHESTRATOR_AGENT</code> exposes two <code>generic</code> tools — <code>ask_claims_analyst</code> and <code>ask_pharmacy_analyst</code>. Each runs a Python proc that calls its child agent's REST <code>:run</code> endpoint; the orchestrator calls one or both and merges the answers.</p>
+        <h3 style="margin-bottom:6px">Objects created</h3>
+        <ul class="clean">
+          <li><code>CLAIMS_ANALYST_AGENT</code> · <code>PHARMACY_ANALYST_AGENT</code> — child Analysts</li>
+          <li><code>CALL_CLAIMS_AGENT</code> · <code>CALL_PHARMACY_AGENT</code> — bridge procs</li>
+          <li><code>ORCHESTRATOR_AGENT</code> — outer, two generic tools → procs</li>
+        </ul>
+        <div class="note green">
+          <p><span class="lbl">No credentials:</span> the proc uses <code>_snowflake.send_snow_api_request()</code> — runs on the caller's session, so <strong>no PAT, no secret, no external access integration</strong>, and RBAC on the child + view still applies.</p>
+        </div>
+      </div>
+      <div class="diagram">
+        <svg viewBox="0 0 440 410">
+          <defs><marker id="p1a" markerWidth="8.5" markerHeight="8.5" refX="6.8" refY="4.2" orient="auto"><path d="M0 0L8.5 4.2L0 8.5z" fill="#5CCBF0"/></marker></defs>
+
+          <rect x="80" y="12" width="280" height="56" rx="13" fill="rgba(41,181,232,.2)" stroke="#29B5E8" stroke-width="2"/>
+          <text x="220" y="36" text-anchor="middle" fill="#5CCBF0" font-size="14" font-weight="800">ORCHESTRATOR_AGENT</text>
+          <text x="220" y="55" text-anchor="middle" fill="rgba(255,255,255,.6)" font-size="9.5">generic tools: ask_claims_analyst · ask_pharmacy_analyst</text>
+
+          <rect x="26" y="104" width="184" height="38" rx="9" fill="rgba(255,198,92,.1)" stroke="#FFC65C" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <text x="118" y="127" text-anchor="middle" fill="#FFC65C" font-size="10.5" font-weight="700">CALL_CLAIMS_AGENT · proc</text>
+          <rect x="230" y="104" width="184" height="38" rx="9" fill="rgba(255,198,92,.1)" stroke="#FFC65C" stroke-width="1.5" stroke-dasharray="5 4"/>
+          <text x="322" y="127" text-anchor="middle" fill="#FFC65C" font-size="10.5" font-weight="700">CALL_PHARMACY_AGENT · proc</text>
+
+          <text x="220" y="170" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="9.5" font-weight="600" font-family="JetBrains Mono">_snowflake.send_snow_api_request(…:run)</text>
+
+          <rect x="26" y="186" width="184" height="54" rx="12" fill="rgba(54,197,151,.16)" stroke="#36C597" stroke-width="1.8"/>
+          <text x="118" y="210" text-anchor="middle" fill="#5fe0b6" font-size="11.5" font-weight="800">CLAIMS_ANALYST_AGENT</text>
+          <text x="118" y="228" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">Cortex Analyst</text>
+          <rect x="230" y="186" width="184" height="54" rx="12" fill="rgba(155,123,255,.16)" stroke="#9B7BFF" stroke-width="1.8"/>
+          <text x="322" y="210" text-anchor="middle" fill="#bda6ff" font-size="11.5" font-weight="800">PHARMACY_ANALYST_AGENT</text>
+          <text x="322" y="228" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">Cortex Analyst</text>
+
+          <rect x="120" y="312" width="200" height="48" rx="11" fill="rgba(255,138,107,.12)" stroke="#FF8A6B" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <text x="220" y="340" text-anchor="middle" fill="#FF8A6B" font-size="12" font-weight="800">MEMBER_CLAIMS_SV</text>
+
+          <g stroke="#5CCBF0" stroke-width="1.6" fill="none" marker-end="url(#p1a)" opacity=".85">
+            <path d="M180 68 Q120 86 118 102"/>
+            <path d="M260 68 Q322 86 322 102"/>
+            <path d="M118 142 L118 184"/>
+            <path d="M322 142 L322 184"/>
+            <path d="M118 240 Q118 286 210 310"/>
+            <path d="M322 240 Q322 286 230 310"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6 · APPROACH 1 · IMPLEMENTATION ============ -->
+<section class="slide" data-sec="1 · Implementation">
+  <div class="kicker">Approach 1 · Implementation</div>
+  <h2>The bridge proc and the orchestrator's tool</h2>
+  <div class="rule" style="background:linear-gradient(90deg,#29B5E8,#FFC65C)"></div>
+  <div class="body">
+    <div class="cols c2">
+      <div>
+        <h3>① Bridge proc — credential-free REST call</h3>
+        <div class="code"><span class="c"># CALL_CLAIMS_AGENT(question) · LANGUAGE PYTHON</span>
+<span class="k">import</span> _snowflake, json
+PATH = (<span class="s">"/api/v2/databases/HEALTH_ANALYTICS"</span>
+        <span class="s">"/schemas/ANALYTICS"</span>
+        <span class="s">"/agents/CLAIMS_ANALYST_AGENT:run"</span>)
+
+<span class="k">def</span> <span class="f">main</span>(session, question):
+  body={<span class="s">"messages"</span>:[{<span class="s">"role"</span>:<span class="s">"user"</span>,
+    <span class="s">"content"</span>:[{<span class="s">"type"</span>:<span class="s">"text"</span>,<span class="s">"text"</span>:question}]}]}
+  <span class="c"># runs on caller session — no PAT / secret / EAI</span>
+  resp=_snowflake.send_snow_api_request(
+    <span class="s">"POST"</span>, PATH, {}, {}, body, {}, <span class="n">120000</span>)
+  <span class="c"># parse the {event,data} array → final text</span>
+  <span class="k">return</span> parse_events(resp[<span class="s">"content"</span>])</div>
+      </div>
+      <div>
+        <h3>② Orchestrator spec — generic tool → proc</h3>
+        <div class="code"><span class="k">CREATE OR REPLACE AGENT</span> ORCHESTRATOR_AGENT
+<span class="k">FROM SPECIFICATION</span> $$
+{
+ <span class="s">"instructions"</span>:{<span class="s">"orchestration"</span>:
+   <span class="s">"Delegate data questions to the tool.</span>
+<span class="s">    Never answer from your own knowledge."</span>},
+ <span class="s">"tools"</span>:[{<span class="s">"tool_spec"</span>:{
+   <span class="s">"type"</span>:<span class="s">"generic"</span>,
+   <span class="s">"name"</span>:<span class="s">"ask_claims_analyst"</span>,
+   <span class="s">"input_schema"</span>:{<span class="s">"type"</span>:<span class="s">"object"</span>,
+     <span class="s">"properties"</span>:{<span class="s">"question"</span>:{<span class="s">"type"</span>:<span class="s">"string"</span>}},
+     <span class="s">"required"</span>:[<span class="s">"question"</span>]}}}],
+ <span class="s">"tool_resources"</span>:{<span class="s">"ask_claims_analyst"</span>:{
+   <span class="s">"type"</span>:<span class="s">"function"</span>,
+   <span class="s">"identifier"</span>:<span class="s">"...ANALYTICS.CALL_CLAIMS_AGENT"</span>,
+   <span class="s">"execution_environment"</span>:{<span class="s">"type"</span>:<span class="s">"warehouse"</span>,
+     <span class="s">"warehouse"</span>:<span class="s">"COMPUTE_WH"</span>}}}
+}
+$$;</div>
+      </div>
+    </div>
+    <p class="fnote">Verified: <code>CALL CALL_CLAIMS_AGENT('…top 3 providers by medical cost')</code> → Dr. Jensen $213,290.71 · Dr. Nguyen $210,288.20 · Dr. Carter $190,962.55. Orchestrator reports <code>tools_invoked: ["ask_claims_analyst"]</code>.</p>
+  </div>
+</section>
+
+<!-- ============ 7 · APPROACH 2 · MCP ============ -->
+<section class="slide" data-sec="2 · Managed MCP Server">
+  <div class="kicker">Approach 2</div>
+  <h2>Managed MCP server — <span style="color:var(--custom)">no code in the path</span></h2>
+  <div class="rule" style="background:linear-gradient(90deg,#29B5E8,#9B7BFF)"></div>
+  <div class="body">
+    <div class="cols c2-narrow">
+      <div>
+        <div class="chips"><span class="chip ga">Deployed &amp; tested</span><span class="chip ext">Standards-based · reusable</span></div>
+        <p style="margin-bottom:12px">Same delegation, declarative wiring. <code>CREATE MCP SERVER</code> wraps <strong>both</strong> child agents as <code>CORTEX_AGENT_RUN</code> tools; the orchestrator references the server in its <code>mcp_servers</code> block — <strong>no stored procedure</strong>.</p>
+        <h3 style="margin-bottom:6px">Objects created</h3>
+        <ul class="clean">
+          <li><code>MCP_CLAIMS_ANALYST_AGENT</code> · <code>MCP_PHARMACY_ANALYST_AGENT</code></li>
+          <li><code>CLAIMS_MCP</code> — managed MCP server (2 tools)</li>
+          <li><code>MCP_ORCHESTRATOR_AGENT</code> — references the server</li>
+        </ul>
+        <div class="note purple">
+          <p><span class="lbl">Reuse is the win:</span> one standardized, governed contract — <strong>any</strong> MCP client (other agents, Claude, ChatGPT, Cursor) can call <code>CLAIMS_MCP</code> over OAuth, not just this orchestrator.</p>
+        </div>
+      </div>
+      <div class="diagram">
+        <svg viewBox="0 0 440 410">
+          <defs>
+            <marker id="m2a" markerWidth="8.5" markerHeight="8.5" refX="6.8" refY="4.2" orient="auto"><path d="M0 0L8.5 4.2L0 8.5z" fill="#5CCBF0"/></marker>
+          </defs>
+          <rect x="90" y="12" width="260" height="54" rx="13" fill="rgba(41,181,232,.2)" stroke="#29B5E8" stroke-width="2"/>
+          <text x="220" y="35" text-anchor="middle" fill="#5CCBF0" font-size="13.5" font-weight="800">MCP_ORCHESTRATOR_AGENT</text>
+          <text x="220" y="54" text-anchor="middle" fill="rgba(255,255,255,.6)" font-size="10">mcp_servers: [ CLAIMS_MCP ]</text>
+
+          <rect x="80" y="100" width="280" height="56" rx="12" fill="rgba(155,123,255,.18)" stroke="#9B7BFF" stroke-width="1.8"/>
+          <text x="220" y="124" text-anchor="middle" fill="#bda6ff" font-size="12" font-weight="800">CLAIMS_MCP · 2× CORTEX_AGENT_RUN</text>
+          <text x="220" y="143" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">tools/list → tools/call · OAuth · RBAC</text>
+
+          <rect x="26" y="196" width="184" height="54" rx="12" fill="rgba(54,197,151,.16)" stroke="#36C597" stroke-width="1.8"/>
+          <text x="118" y="220" text-anchor="middle" fill="#5fe0b6" font-size="11" font-weight="800">MCP_CLAIMS_ANALYST_AGENT</text>
+          <text x="118" y="238" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">Cortex Analyst</text>
+          <rect x="230" y="196" width="184" height="54" rx="12" fill="rgba(155,123,255,.16)" stroke="#9B7BFF" stroke-width="1.8"/>
+          <text x="322" y="220" text-anchor="middle" fill="#bda6ff" font-size="10.5" font-weight="800">MCP_PHARMACY_ANALYST_AGENT</text>
+          <text x="322" y="238" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9.5">Cortex Analyst</text>
+
+          <rect x="120" y="312" width="200" height="46" rx="11" fill="rgba(255,138,107,.12)" stroke="#FF8A6B" stroke-width="1.6" stroke-dasharray="5 4"/>
+          <text x="220" y="339" text-anchor="middle" fill="#FF8A6B" font-size="12" font-weight="800">MEMBER_CLAIMS_SV</text>
+
+          <g stroke="#5CCBF0" stroke-width="1.6" fill="none" marker-end="url(#m2a)" opacity=".9">
+            <path d="M220 66 L220 98"/>
+            <path d="M180 156 Q120 176 118 194"/>
+            <path d="M260 156 Q322 176 322 194"/>
+            <path d="M118 250 Q118 288 210 310"/>
+            <path d="M322 250 Q322 288 230 310"/>
+          </g>
+
+          <text x="220" y="392" text-anchor="middle" fill="rgba(255,255,255,.45)" font-size="10">recursion capped at 10 · ≤ 50 tools/server</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8 · APPROACH 2 · IMPLEMENTATION ============ -->
+<section class="slide" data-sec="2 · Implementation">
+  <div class="kicker">Approach 2 · Implementation</div>
+  <h2>Declarative metadata — two statements</h2>
+  <div class="rule" style="background:linear-gradient(90deg,#29B5E8,#9B7BFF)"></div>
+  <div class="body">
+    <div class="cols c2">
+      <div>
+        <h3>① Expose <em>both</em> child agents as MCP tools</h3>
+        <div class="code"><span class="k">CREATE OR REPLACE MCP SERVER</span>
+  HEALTH_ANALYTICS.ANALYTICS.CLAIMS_MCP
+<span class="k">FROM SPECIFICATION</span> $$
+tools:
+  - name: <span class="s">"ask_claims_analyst"</span>          <span class="c"># tool 1</span>
+    type: <span class="s">"CORTEX_AGENT_RUN"</span>
+    identifier: <span class="s">"...MCP_CLAIMS_ANALYST_AGENT"</span>
+    description: <span class="s">"Medical claims, costs,</span>
+<span class="s">      providers, members, diagnoses."</span>
+  - name: <span class="s">"ask_pharmacy_analyst"</span>        <span class="c"># tool 2</span>
+    type: <span class="s">"CORTEX_AGENT_RUN"</span>
+    identifier: <span class="s">"...MCP_PHARMACY_ANALYST_AGENT"</span>
+    description: <span class="s">"Prescriptions, drug spend,</span>
+<span class="s">      drug classes, generic vs brand."</span>
+$$;
+<span class="c">-- caller needs USAGE on the server + both agents</span></div>
+      </div>
+      <div>
+        <h3>② Point the orchestrator at the server</h3>
+        <div class="code"><span class="k">CREATE OR REPLACE AGENT</span>
+  HEALTH_ANALYTICS.ANALYTICS.MCP_ORCHESTRATOR_AGENT
+<span class="k">FROM SPECIFICATION</span> $$
+{
+ <span class="s">"instructions"</span>:{<span class="s">"orchestration"</span>:
+   <span class="s">"ask_claims_analyst for claims topics,</span>
+<span class="s">    ask_pharmacy_analyst for pharmacy — call</span>
+<span class="s">    BOTH when a question spans both."</span>},
+ <span class="s">"mcp_servers"</span>:[
+   {<span class="s">"server_spec"</span>:{<span class="s">"name"</span>:
+     <span class="s">"HEALTH_ANALYTICS.ANALYTICS.CLAIMS_MCP"</span>}}
+ ]
+}
+$$;</div>
+        <div class="note purple" style="margin-top:14px">
+          <p><span class="lbl">The LLM does the routing:</span> ask a claims question and the run reports tool <code>claims_mcp_ask_claims_analyst</code>; ask a pharmacy one and it picks <code>…ask_pharmacy_analyst</code> — both report <code>type: "server_mcp"</code>. No proc, no hard-coded path.</p>
+        </div>
+      </div>
+    </div>
+    <p class="fnote">Same answer as Approach 1 (Dr. Jensen $213,290.71 …). The only difference is <em>how</em> the orchestrator reached the child — declarative MCP metadata vs. a hand-written proc.</p>
+  </div>
+</section>
+
+<!-- ============ 9 · APPROACH 3 · LANGGRAPH ============ -->
+<section class="slide" data-sec="3 · LangGraph">
+  <div class="kicker">Approach 3</div>
+  <h2>LangGraph — <span style="color:var(--custom)">route, fan-out, synthesize</span></h2>
+  <div class="rule" style="background:linear-gradient(90deg,#9B7BFF,#36C597)"></div>
+  <div class="body">
+    <div class="cols c2-narrow">
+      <div>
+        <div class="chips"><span class="chip ga">Deployed &amp; tested</span><span class="chip ext">Real StateGraph in-proc</span></div>
+        <p style="margin-bottom:12px"><code>LG_ORCHESTRATOR_AGENT</code> calls a proc that runs a LangGraph <code>StateGraph</code>. A router classifies the question and dispatches to <strong>one or both</strong> child agents (the graph nodes), then a synthesize node merges the answers.</p>
+        <ul class="clean">
+          <li><strong>router</strong> — Cortex COMPLETE classifies (keyword fallback)</li>
+          <li><strong>claims / pharmacy nodes</strong> — each calls a child agent</li>
+          <li><strong>synthesize</strong> — merges branch answers into one reply</li>
+        </ul>
+        <div class="note purple">
+          <p><span class="lbl">Runs inside Snowflake:</span> <code>langgraph</code> and <code>langchain-snowflake</code> are in the Anaconda channel, so the graph runs in a Python proc — no container, no external packaging. Nodes reach children with <code>send_snow_api_request</code>.</p>
+        </div>
+      </div>
+      <div class="diagram">
+        <svg viewBox="0 0 440 420">
+          <defs><marker id="lg" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="rgba(255,255,255,.5)"/></marker></defs>
+          <rect x="120" y="10" width="200" height="46" rx="12" fill="rgba(41,181,232,.18)" stroke="#29B5E8" stroke-width="1.8"/>
+          <text x="220" y="32" text-anchor="middle" fill="#5CCBF0" font-size="12.5" font-weight="800">LG_ORCHESTRATOR_AGENT</text>
+          <text x="220" y="48" text-anchor="middle" fill="rgba(255,255,255,.55)" font-size="9">tool: run_langgraph_workflow</text>
+
+          <rect x="40" y="78" width="360" height="312" rx="14" fill="rgba(155,123,255,.05)" stroke="#9B7BFF" stroke-width="1.4" stroke-dasharray="7 5"/>
+          <text x="58" y="100" fill="#bda6ff" font-size="10.5" font-weight="700" letter-spacing="1">RUN_LANGGRAPH_WORKFLOW · StateGraph</text>
+
+          <!-- router -->
+          <rect x="160" y="112" width="120" height="40" rx="10" fill="rgba(155,123,255,.16)" stroke="#9B7BFF" stroke-width="1.5"/>
+          <text x="220" y="132" text-anchor="middle" fill="#bda6ff" font-size="11.5" font-weight="700">router</text>
+          <text x="220" y="146" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="8.5">COMPLETE classify</text>
+
+          <!-- two nodes -->
+          <rect x="62" y="196" width="150" height="56" rx="11" fill="rgba(54,197,151,.14)" stroke="#36C597" stroke-width="1.5"/>
+          <text x="137" y="220" text-anchor="middle" fill="#5fe0b6" font-size="11.5" font-weight="700">claims_node</text>
+          <text x="137" y="237" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="9">→ LG_CLAIMS_AGENT</text>
+
+          <rect x="228" y="196" width="150" height="56" rx="11" fill="rgba(155,123,255,.14)" stroke="#9B7BFF" stroke-width="1.5"/>
+          <text x="303" y="220" text-anchor="middle" fill="#bda6ff" font-size="11.5" font-weight="700">pharmacy_node</text>
+          <text x="303" y="237" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="9">→ LG_PHARMACY_AGENT</text>
+
+          <!-- synthesize -->
+          <rect x="150" y="296" width="140" height="44" rx="11" fill="rgba(255,198,92,.12)" stroke="#FFC65C" stroke-width="1.5"/>
+          <text x="220" y="320" text-anchor="middle" fill="#FFC65C" font-size="11.5" font-weight="700">synthesize</text>
+          <text x="220" y="334" text-anchor="middle" fill="rgba(255,255,255,.5)" font-size="8.5">merge → one answer</text>
+
+          <rect x="150" y="356" width="140" height="24" rx="7" fill="rgba(255,138,107,.1)" stroke="#FF8A6B" stroke-width="1.2" stroke-dasharray="4 3"/>
+          <text x="220" y="372" text-anchor="middle" fill="#FF8A6B" font-size="9.5" font-weight="700">MEMBER_CLAIMS_SV</text>
+
+          <g stroke="rgba(255,255,255,.4)" stroke-width="1.3" fill="none" marker-end="url(#lg)">
+            <path d="M220 56 L220 110"/>
+            <path d="M200 152 Q150 170 140 194"/>
+            <path d="M240 152 Q290 170 300 194"/>
+            <path d="M150 252 Q190 280 205 294"/>
+            <path d="M290 252 Q250 280 235 294"/>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 10 · APPROACH 3 · IMPLEMENTATION ============ -->
+<section class="slide" data-sec="3 · Implementation">
+  <div class="kicker">Approach 3 · Implementation</div>
+  <h2>The graph, and what a combined run looks like</h2>
+  <div class="rule" style="background:linear-gradient(90deg,#9B7BFF,#36C597)"></div>
+  <div class="body">
+    <div class="cols c2">
+      <div>
+        <h3>StateGraph wiring (in the proc)</h3>
+        <div class="code"><span class="k">from</span> langgraph.graph <span class="k">import</span> StateGraph, START, END
+
+g = StateGraph(GState)
+g.add_node(<span class="s">"router"</span>, router_node(session))
+g.add_node(<span class="s">"claims"</span>, claims_node)       <span class="c"># → child</span>
+g.add_node(<span class="s">"pharmacy"</span>, pharmacy_node)   <span class="c"># → child</span>
+g.add_node(<span class="s">"synthesize"</span>, synth_node(session))
+g.add_edge(START, <span class="s">"router"</span>)
+g.add_conditional_edges(<span class="s">"router"</span>, route_decider,
+   {<span class="s">"claims"</span>:<span class="s">"claims"</span>, <span class="s">"pharmacy"</span>:<span class="s">"pharmacy"</span>})
+g.add_edge(<span class="s">"claims"</span>, <span class="s">"synthesize"</span>)
+g.add_edge(<span class="s">"pharmacy"</span>, <span class="s">"synthesize"</span>)
+g.add_edge(<span class="s">"synthesize"</span>, END)
+
+<span class="c"># trace + node_events use an additive reducer so</span>
+<span class="c"># parallel branches don't clobber each other</span>
+trace: Annotated[List[str], operator.add]</div>
+      </div>
+      <div>
+        <h3>Verified combined-route trace</h3>
+        <div class="code mono"><span class="c">CALL RUN_LANGGRAPH_WORKFLOW(</span>
+<span class="c">  'Compare medical vs pharmacy spend,</span>
+<span class="c">   name the top provider by cost.');</span>
+
+route:  [<span class="s">"claims"</span>,<span class="s">"pharmacy"</span>]
+
+NODE        AGENT               STATUS   MS
+router      —                   ok      2627
+claims      LG_CLAIMS_AGENT     ok     17832
+pharmacy    LG_PHARMACY_AGENT   ok     20066
+synthesize  — (merged)          ok      4701</div>
+        <div class="note green" style="margin-top:14px">
+          <p><span class="lbl">Self-documenting:</span> the proc returns <code>run_id · route · router_method · trace · node_events</code> and logs one row to <code>LG_WORKFLOW_RUNS</code> — ground-truth routing telemetry captured at the source.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 11 · OBSERVABILITY ============ -->
+<section class="slide" data-sec="Observability">
+  <div class="kicker">One layer, all three demos</div>
+  <h2>Which subagent fired? <span class="acc">Zero-setup observability</span></h2>
+  <div class="rule"></div>
+  <div class="body">
+    <div class="cols c2-narrow">
+      <div>
+        <p style="margin-bottom:12px">Cortex agents are auto-captured by two Snowflake-managed tables — <strong>no <code>TRACE_LEVEL</code>, no event table, no logging code</strong>. We build three views over them, tagged with a <code>DEMO</code> column so one query spans every approach.</p>
+        <ul class="clean">
+          <li><code>AI_OBSERVABILITY_EVENTS</code> — span-level traces (near real-time)</li>
+          <li><code>CORTEX_AGENT_USAGE_HISTORY</code> — tokens + credits</li>
+          <li>Views: <code>AGENT_ORCH_RUNS / _STEPS / _COST</code></li>
+        </ul>
+        <div class="note blue">
+          <p><span class="lbl">Why not the standard event table?</span> It needs <code>TRACE_LEVEL</code> and only traces procs/UDFs — it would <strong>miss the MCP demo entirely</strong> (no code in its path). AI Observability captures the agent itself, so it covers all three uniformly.</p>
+        </div>
+      </div>
+      <div>
+        <h3>The key column: <code>TOOL_INVOKED</code> (normalized)</h3>
+        <table class="dt">
+          <thead><tr><th>Demo</th><th>Span captured</th><th>TOOL_INVOKED</th></tr></thead>
+          <tbody>
+            <tr><td><strong>stored_procedure</strong></td><td><code>ToolCall-ask_claims_analyst</code></td><td><code>ask_claims_analyst</code></td></tr>
+            <tr><td><strong>mcp</strong></td><td><code>ServerMCPTool_CLAIMS_MCP</code></td><td><code>mcp:CLAIMS_MCP</code></td></tr>
+            <tr><td><strong>langgraph</strong></td><td><code>ToolCall-run_langgraph_workflow</code></td><td><code>run_langgraph_workflow</code></td></tr>
+          </tbody>
+        </table>
+        <div class="code" style="margin-top:14px;font-size:11.5px"><span class="k">SELECT</span> DEMO, AGENT_NAME, TOOL_INVOKED,
+       SQL_EXECUTIONS, DURATION_MS
+<span class="k">FROM</span> AGENT_ORCH_RUNS
+<span class="k">WHERE</span> ROLE=<span class="s">'orchestrator'</span> <span class="k">AND</span> DEMO&lt;&gt;<span class="s">'other'</span>
+<span class="k">ORDER BY</span> STARTED_AT <span class="k">DESC</span>;</div>
+        <p class="fnote">MCP doesn't emit a <code>ToolCall-*</code> span — it emits <code>ServerMCPTool_*</code>; the view normalizes both so one query answers "which subagent did each orchestrator invoke?" across all demos.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 12 · HOW THEY DIFFER (STRUCTURAL MATRIX) ============ -->
+<section class="slide" data-sec="How They Differ">
+  <div class="kicker">Side by side, dimension by dimension</div>
+  <h2>How the three approaches differ</h2>
+  <div class="rule"></div>
+  <div class="body">
+    <table class="dt">
+      <thead><tr>
+        <th></th>
+        <th style="background:rgba(41,181,232,.16);color:#5CCBF0">Stored-proc bridge</th>
+        <th style="background:rgba(155,123,255,.16);color:#bda6ff">Managed MCP server</th>
+        <th style="background:rgba(54,197,151,.16);color:#5fe0b6">LangGraph</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td>Routing decision lives in…</td>
+          <td>Orchestrator <strong>LLM</strong> picks the tool(s)</td>
+          <td>Orchestrator <strong>LLM</strong> picks the tool(s)</td>
+          <td><strong>Your code</strong> — explicit <code>router</code> node</td>
+        </tr>
+        <tr>
+          <td>Add a new child agent</td>
+          <td>New bridge proc <em>+</em> new generic tool on the agent</td>
+          <td>One tool entry on the server — <strong>auto-discovered</strong></td>
+          <td>New node <em>+</em> wire edges in the graph</td>
+        </tr>
+        <tr>
+          <td>State / memory</td>
+          <td>Stateless calls; agent holds the chat</td>
+          <td>Stateless calls; agent holds the chat</td>
+          <td>Explicit <code>GState</code> shared across nodes</td>
+        </tr>
+        <tr>
+          <td>Flow control</td>
+          <td>LLM-chosen; one or both children (fan-out)</td>
+          <td>LLM-chosen; one or both children (fan-out)</td>
+          <td>Deterministic: <strong>route → fan-out → synthesize</strong></td>
+        </tr>
+        <tr>
+          <td>Glue code you own</td>
+          <td>A Python proc per child</td>
+          <td><strong>None</strong> — declarative metadata</td>
+          <td>The whole graph (router / nodes / synth)</td>
+        </tr>
+        <tr>
+          <td>Reusable by other clients</td>
+          <td>No — internal to this orchestrator</td>
+          <td><strong>Yes</strong> — any MCP client over OAuth + RBAC</td>
+          <td>No — internal to this orchestrator</td>
+        </tr>
+        <tr>
+          <td>Native to Snowflake</td>
+          <td><span class="pill low">Fully native</span></td>
+          <td><span class="pill low">Fully native</span></td>
+          <td><span class="pill med">OSS lib in Anaconda</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="note blue">
+      <p><span class="lbl">The one thing that changes everything:</span> <strong>where routing lives</strong>. With the stored-proc and MCP paths the <strong>LLM</strong> decides which child to call (declarative, less code); with <strong>LangGraph you</strong> own the decision in code (deterministic, most flexible). State stays implicit everywhere except LangGraph, and only <strong>MCP</strong> exposes the children for outside reuse.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 13 · COMPARISON / DECISION ============ -->
+<section class="slide" data-sec="Choosing an Approach">
+  <div class="kicker">Same scenario, different trade-offs</div>
+  <h2>Which approach, when</h2>
+  <div class="rule"></div>
+  <div class="body">
+    <table class="dt">
+      <thead><tr><th>Approach</th><th>Call path</th><th>Glue code</th><th>Use it when</th><th>Ops</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Stored-proc bridge</strong></td>
+          <td>agent → generic tool → proc → <code>:run</code></td>
+          <td>A Python proc you own</td>
+          <td>Simplest, most <strong>deterministic</strong> — your default</td>
+          <td><span class="pill low">Low</span></td>
+        </tr>
+        <tr>
+          <td><strong>Managed MCP</strong></td>
+          <td>agent → <code>mcp_servers</code> → <code>CORTEX_AGENT_RUN</code></td>
+          <td>None — declarative metadata</td>
+          <td>Agents <strong>dynamically discover &amp; reuse tools</strong> (child agents)</td>
+          <td><span class="pill med">Medium</span></td>
+        </tr>
+        <tr>
+          <td><strong>LangGraph</strong></td>
+          <td>agent → proc → StateGraph → children</td>
+          <td>The graph (router/nodes/synth)</td>
+          <td><strong>Maximum flexibility</strong>; most complex, not native</td>
+          <td><span class="pill high">Med–High</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="note blue">
+      <p><span class="lbl">Our recommendation:</span> <strong>Stored-proc is the default</strong> — simplest, most <strong>deterministic</strong>, fully native. Choose the <strong>managed MCP server</strong> to let agents <strong>dynamically discover &amp; reuse tools</strong> (child agents) behind one governed contract. Choose <strong>LangGraph</strong> for <strong>maximum flexibility</strong> (routing, fan-out, synthesis) — the most complex option and <strong>not native</strong> Snowflake. All three share the same data, RBAC, and observability, so moving between them is a wiring change, not a rebuild.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 15 · VERIFIED RESULTS ============ -->
+<section class="slide" data-sec="Verified Results">
+  <div class="kicker">It runs — here are the numbers</div>
+  <h2>Verified, end-to-end</h2>
+  <div class="rule"></div>
+  <div class="body">
+    <div class="cols c2-wide">
+      <div>
+        <h3>Combined-route answer (LangGraph fan-out)</h3>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:6px">
+          <div class="card" style="padding:18px"><div class="stat"><b>$5.05M</b><small>Medical claims (~73%)</small></div></div>
+          <div class="card" style="padding:18px"><div class="stat"><b>$1.90M</b><small>Pharmacy spend (~27%)</small></div></div>
+          <div class="card" style="padding:18px"><div class="stat"><b>$6.95M</b><small>Combined total</small></div></div>
+          <div class="card" style="padding:18px"><div class="stat"><b>Dr. Jensen</b><small>Top provider · $213,291</small></div></div>
+        </div>
+        <div class="note green">
+          <p><span class="lbl">Same answer, three paths:</span> the top-3-providers question returns Dr. Jensen $213,290.71 · Dr. Nguyen $210,288.20 · Dr. Carter $190,962.55 whether routed through the proc bridge, the MCP server, or the LangGraph node.</p>
+        </div>
+      </div>
+      <div>
+        <h3>What each orchestrator reported</h3>
+        <div class="code" style="font-size:12px"><span class="c"># stored_procedure</span>
+tools_invoked: [<span class="s">"ask_claims_analyst"</span>]
+
+<span class="c"># mcp</span>
+tools_invoked: [{
+  name: <span class="s">"claims_mcp_ask_claims_analyst"</span>,
+  type: <span class="s">"server_mcp"</span> }]
+
+<span class="c"># langgraph</span>
+route: [<span class="s">"claims"</span>,<span class="s">"pharmacy"</span>]
+trace: router → claims_node → pharmacy_node
+       → synthesize (merged)</div>
+        <p class="fnote">Each orchestrator is also chattable directly in Snowsight (AI &amp; ML » Agents) and through the Streamlit app's "Run it" tab.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 16 · CLOSE ============ -->
+<section class="slide" data-sec="Recap">
+  <div class="center">
+    <div class="kicker" style="justify-content:center">Recap</div>
+    <h1>Three bridges, <span class="acc">one platform</span></h1>
+    <p class="lead" style="margin:20px auto 0;text-align:center">Stored-proc, MCP, and LangGraph — over one healthcare semantic view, with credential-free agent calls, zero-setup observability, and a Streamlit harness to run them side by side.</p>
+    <div style="display:flex;gap:30px;margin-top:34px;flex-wrap:wrap;justify-content:center">
+      <div class="card tint-blue" style="width:230px"><h3 style="font-size:15px">stored_procedure/</h3><p style="font-size:13px">generic tool → proc → <code>:run</code></p></div>
+      <div class="card tint-purple" style="width:230px"><h3 style="font-size:15px;color:#bda6ff">mcp/</h3><p style="font-size:13px">CORTEX_AGENT_RUN, no code</p></div>
+      <div class="card tint-purple" style="width:230px"><h3 style="font-size:15px;color:#bda6ff">langgraph/</h3><p style="font-size:13px">router → fan-out → synthesize</p></div>
+    </div>
+    <div style="display:flex;gap:44px;margin-top:34px">
+      <div style="text-align:center"><div class="stat"><small>Repo</small></div><p style="font-size:13.5px;color:var(--blue-bright);margin-top:4px">multi-agent-orchestration</p></div>
+      <div style="text-align:center"><div class="stat"><small>Data</small></div><p style="font-size:13.5px;color:var(--blue-bright);margin-top:4px">HEALTH_ANALYTICS.ANALYTICS</p></div>
+      <div style="text-align:center"><div class="stat"><small>Observability</small></div><p style="font-size:13.5px;color:var(--blue-bright);margin-top:4px">AGENT_ORCH_RUNS</p></div>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<!-- chrome -->
+<div class="footer">
+  <div class="sec" id="secLabel"></div>
+  <div class="dots" id="dots"></div>
+  <div class="pageno" id="pageno"></div>
+</div>
+<div class="hint"><kbd>←</kbd> <kbd>→</kbd> navigate · <kbd>F</kbd> fullscreen</div>
+
+<script>
+const slides=[...document.querySelectorAll('.slide')];
+const n=slides.length;
+let i=0;
+const topbar=document.getElementById('topbar');
+const dots=document.getElementById('dots');
+const pageno=document.getElementById('pageno');
+const secLabel=document.getElementById('secLabel');
+
+slides.forEach((_,k)=>{const d=document.createElement('i');d.onclick=()=>go(k);dots.appendChild(d)});
+const dotEls=[...dots.children];
+
+function go(k){
+  i=Math.max(0,Math.min(n-1,k));
+  slides.forEach((s,j)=>s.classList.toggle('active',j===i));
+  topbar.style.width=((i+1)/n*100)+'%';
+  pageno.textContent=String(i+1).padStart(2,'0')+' / '+n;
+  secLabel.textContent=slides[i].dataset.sec||'';
+  dotEls.forEach((d,j)=>d.classList.toggle('on',j===i));
+}
+function next(){go(i+1)} function prev(){go(i-1)}
+
+document.addEventListener('keydown',e=>{
+  if(['ArrowRight','ArrowDown',' ','PageDown'].includes(e.key)){e.preventDefault();next()}
+  else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();prev()}
+  else if(e.key==='Home'){e.preventDefault();go(0)}
+  else if(e.key==='End'){e.preventDefault();go(n-1)}
+  else if(e.key==='f'||e.key==='F'){if(!document.fullscreenElement)document.documentElement.requestFullscreen();else document.exitFullscreen()}
+});
+
+let sx=0;
+addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
+addEventListener('touchend',e=>{const d=sx-e.changedTouches[0].clientX;if(Math.abs(d)>50)d>0?next():prev()},{passive:true});
+
+go(0);
+</script>
+</body>
+</html>

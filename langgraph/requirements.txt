@@ -1,0 +1,7 @@
+# Local runner for the LangGraph multi-agent demo (external client).
+# Versions pinned loosely; the in-Snowflake stored proc uses the Snowflake
+# Anaconda channel builds (langgraph 1.2.x, langchain-snowflake 0.2.x).
+langgraph>=1.0
+langchain-snowflake>=0.2
+langchain-core>=1.0
+snowflake-snowpark-python>=1.20

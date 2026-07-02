@@ -1,0 +1,18 @@
+# NOTE: `snow streamlit deploy` (container runtime) hit a CLI host-format bug on
+# this account's connection. The reliable deploy path used here is deploy.sql
+# (stage PUT + CREATE STREAMLIT, warehouse runtime). This manifest is kept for
+# reference / for accounts where the container-runtime CLI path works.
+definition_version: 2
+entities:
+  multi_agent_demo:
+    type: streamlit
+    identifier:
+      name: MULTI_AGENT_ORCHESTRATION
+      database: HEALTH_ANALYTICS
+      schema: ANALYTICS
+    query_warehouse: COMPUTE_WH
+    runtime_name: SYSTEM$ST_CONTAINER_RUNTIME_PY3_11
+    compute_pool: SYSTEM_COMPUTE_POOL_CPU
+    main_file: streamlit_app.py
+    artifacts:
+      - streamlit_app.py
